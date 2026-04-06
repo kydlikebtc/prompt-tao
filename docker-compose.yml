@@ -1,0 +1,78 @@
+version: "3.9"
+
+# PromptPort TAO Subnet — Docker Compose
+# =========================================
+# Starts all backend services for local development.
+# For production, deploy each service separately with proper secrets management.
+#
+# Usage:
+#   docker-compose up -d
+#   docker-compose logs -f oracle
+#   docker-compose down
+
+services:
+
+  # ── PostgreSQL Database ──────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: promptport-db
+    environment:
+      POSTGRES_USER: promptport
+      POSTGRES_PASSWORD: promptport_dev
+      POSTGRES_DB: promptport
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U promptport"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Oracle API Server ────────────────────────────────────────────────────
+  oracle:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    container_name: promptport-oracle
+    command: uvicorn backend.oracle.main:app --host 0.0.0.0 --port 8092
+    environment:
+      DATABASE_URL: postgresql+psycopg2://promptport:promptport_dev@db:5432/promptport
+      ORACLE_PORT: "8092"
+      ORACLE_PRIVATE_KEY: ${ORACLE_PRIVATE_KEY:-}
+      BLOCKS_PER_EPOCH: "360"
+    ports:
+      - "8092:8092"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Miner Host Manager ───────────────────────────────────────────────────
+  miner-host:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    container_name: promptport-miner-host
+    command: uvicorn backend.miner_host.main:app --host 0.0.0.0 --port 8090
+    environment:
+      DATABASE_URL: postgresql+psycopg2://promptport:promptport_dev@db:5432/promptport
+      MINER_HOST_PORT: "8090"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEFAULT_MODEL: ${DEFAULT_MODEL:-gpt-4o-mini}
+      # Only allow internal network access to /internal/* endpoints
+      INTERNAL_NETWORK_CIDR: "127.0.0.1,172.16.,10.0."
+      KEY_STORE_PATH: /app/keys.json
+    ports:
+      - "8090:8090"
+    volumes:
+      - keystore:/app/keys.json
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  keystore:

@@ -1,0 +1,22 @@
+# PromptPort Neuron (Miner / Validator) Dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+RUN pip install --no-cache-dir -e .
+
+# Default: run miner. Override CMD to run validator.
+CMD ["python", "neurons/miner.py", \
+     "--netuid", "1", \
+     "--subtensor.network", "finney", \
+     "--wallet.name", "default", \
+     "--wallet.hotkey", "default", \
+     "--logging.debug"]
